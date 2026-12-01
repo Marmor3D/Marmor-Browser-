@@ -31,6 +31,7 @@ public sealed class Settings
     public bool OfferSavePasswords { get; set; } = true;
     public HashSet<string> NeverSave { get; set; } = new();
     public int SleepAfterMinutes { get; set; } = 5;
+    public bool ForceGpu { get; set; }
     public List<Bookmark> Bookmarks { get; set; } = new();
 
     public static Settings Load()

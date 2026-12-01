@@ -320,7 +320,7 @@ sealed class TopBar : Control
         {
             var p = PointToClient(Native.LParamPoint(m.LParam));
             var hit = At(p);
-            bool topEdge = p.Y < S(4) && F.WindowState == FormWindowState.Normal && hit is not { Kind: K.Close or K.Max or K.Min };
+            bool topEdge = p.Y < F.ResizeGrip && F.WindowState == FormWindowState.Normal && hit is not { Kind: K.Close or K.Max or K.Min };
             if (topEdge || (hit == null && !_addr.Contains(p)))
             {
                 m.Result = HTTRANSPARENT;   // let the form treat it as caption / resize edge

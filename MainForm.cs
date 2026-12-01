@@ -83,6 +83,9 @@ sealed class MainForm : Form
 
     int S(int v) => (int)Math.Round(v * DeviceDpi / 96.0);
 
+    /// <summary>Height of the grab zone along the top edge for resizing (the sides/bottom use the normal invisible border).</summary>
+    public int ResizeGrip => S(7);
+
     // ================= startup / engine =================
 
     protected override async void OnLoad(EventArgs e)
@@ -113,14 +116,17 @@ sealed class MainForm : Form
     {
         var args = new List<string>
         {
-            // GPU acceleration: raster + video decode on the GPU, even on blocklisted drivers
-            "--enable-gpu-rasterization", "--enable-zero-copy", "--ignore-gpu-blocklist",
+            // GPU acceleration stays on (engine default: GPU compositing, raster and video decode
+            // on every driver the engine trusts). Forcing it past the driver blocklist is opt-in
+            // because it can make text disappear or pages render garbled on some GPUs.
             "--enable-accelerated-video-decode",
             // memory diet
             "--renderer-process-limit=4", "--disable-background-networking", "--disable-sync",
             "--no-first-run", "--disable-breakpad", "--dns-prefetch-disable",
             "--disable-features=BackForwardCache,Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,msEdgeShoppingAssistant",
         };
+        if (Cfg.ForceGpu)
+            args.AddRange(new[] { "--enable-gpu-rasterization", "--enable-zero-copy", "--ignore-gpu-blocklist" });
         if (Cfg.VpnOn && !string.IsNullOrWhiteSpace(Cfg.Proxy))
         {
             args.Add("--proxy-server=" + Cfg.Proxy.Trim());
@@ -193,6 +199,8 @@ sealed class MainForm : Form
             t.Loading = true;
             t.PendingNav = e.Uri;
             t.Host = HostOf(e.Uri);
+            // Real web pages assume a white canvas; only Marmor's own start page is dark.
+            try { t.View.DefaultBackgroundColor = e.Uri.StartsWith("http") || e.Uri.StartsWith("file:") ? Color.White : Theme.Bg; } catch { }
             if (!e.IsRedirected) t.Blocked = 0;
             RefreshChrome(t);
         };
@@ -650,6 +658,16 @@ sealed class MainForm : Form
         m.Items.Add(Item($"Update blocklist  ({Blocker.Count:N0} domains)", UpdateBlocklist));
         m.Items.Add(Item($"{TotalBlocked:N0} requests blocked this session", null, enabled: false));
         m.Items.Add(Item(Cfg.VpnOn ? "VPN: on  — settings…" : "VPN: off — set up…", ShowVpn));
+        m.Items.Add(Item("Force GPU on all drivers (may glitch)", () =>
+        {
+            if (MessageBox.Show(this, (Cfg.ForceGpu ? "Turn off" : "Turn on") + " forced GPU rendering? Marmor will restart.\n\n" +
+                    "Normal GPU acceleration is always on. Forcing it also uses the GPU on drivers the engine distrusts, " +
+                    "which can be faster but can make text vanish or pages look broken.",
+                    "GPU", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            Cfg.ForceGpu = !Cfg.ForceGpu;
+            Cfg.Save();
+            Restart();
+        }, chk: Cfg.ForceGpu));
         m.Items.Add(new ToolStripSeparator());
 
         m.Items.Add(Item("Sleep background tabs now", () => _ = SleepIdleTabsAsync(force: true)));
@@ -688,6 +706,8 @@ sealed class MainForm : Form
         else
         {
             FormBorderStyle = FormBorderStyle.Sizable;
+            // make Windows re-run our frame calculation so the resize borders come back
+            Native.SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x20 | 0x2 | 0x1 | 0x4);
             WindowState = _preFullscreen;
             _bar.Visible = true;
         }
@@ -781,7 +801,7 @@ sealed class MainForm : Form
             if ((int)m.Result == HTCLIENT)
             {
                 var pt = PointToClient(Native.LParamPoint(m.LParam));
-                if (WindowState == FormWindowState.Normal && pt.Y < S(5))
+                if (WindowState == FormWindowState.Normal && pt.Y < ResizeGrip)
                     m.Result = pt.X < S(12) ? HTTOPLEFT : pt.X > ClientSize.Width - S(12) ? HTTOPRIGHT : HTTOP;
                 else if (_bar.Visible && pt.Y < _bar.Height)
                     m.Result = HTCAPTION;
